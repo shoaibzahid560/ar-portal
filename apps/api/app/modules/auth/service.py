@@ -15,8 +15,17 @@ from app.modules.auth.models import UserSession
 from app.modules.notifications import service as notify
 from app.modules.users.models import User
 
-IDLE_TIMEOUT = timedelta(minutes=30)
-ABSOLUTE_LIFETIME = timedelta(hours=12)
+
+def idle_timeout() -> timedelta:
+    """HIPAA: 30 minutes in HIPAA mode, otherwise 8 hours (see Settings.session_idle)."""
+    return get_settings().session_idle
+
+
+def session_lifetime() -> timedelta:
+    """HIPAA: 12 hours in HIPAA mode, otherwise 24 hours (see Settings.session_lifetime)."""
+    return get_settings().session_lifetime
+
+
 LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=1)
 
 
@@ -91,7 +100,7 @@ async def sign_in(
             user_id=user.id,
             token_hash=hash_token(token),
             last_seen_at=started,
-            expires_at=started + ABSOLUTE_LIFETIME,
+            expires_at=started + session_lifetime(),
             ip=ip,
             user_agent=(user_agent or "")[:300] or None,
         )
@@ -112,7 +121,7 @@ async def resume(db: AsyncSession, token: str) -> ActiveSession | None:
     if (
         session.revoked_at is not None
         or session.expires_at <= current
-        or session.last_seen_at <= current - IDLE_TIMEOUT
+        or session.last_seen_at <= current - idle_timeout()
         or user.status != "active"
     ):
         return None

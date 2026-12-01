@@ -84,6 +84,9 @@ class Claim(Timestamps, Base):
     action_taken: Mapped[str | None] = mapped_column(Text)
     payment_posted_date: Mapped[date | None] = mapped_column(Date)
     followup_date: Mapped[date | None] = mapped_column(Date, index=True)
+    # The day the claim was last worked, entered by whoever worked it. Separate from the follow-up date,
+    # which is when it should next be worked.
+    worked_date: Mapped[date | None] = mapped_column(Date)
     assigned_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     eob_storage_key: Mapped[str | None] = mapped_column(Text)
     eob_file_name: Mapped[str | None] = mapped_column(Text)

@@ -60,9 +60,11 @@ def test_empty_database_url_means_no_database() -> None:
 
 
 def test_deployed_copies_need_persistent_storage_and_a_real_domain_in_production() -> None:
+    # _env_file=None: the check must not depend on what is in the developer's own .env file.
     with pytest.raises(ValueError, match="STORAGE_BACKEND=supabase"):
-        Settings(app_env="staging", allowed_google_domain="*")
+        Settings(_env_file=None, app_env="staging", allowed_google_domain="*", storage_backend="local")
     demo = Settings(
+        _env_file=None,
         app_env="staging",
         allowed_google_domain="*",
         storage_backend="supabase",
@@ -70,8 +72,19 @@ def test_deployed_copies_need_persistent_storage_and_a_real_domain_in_production
         supabase_service_role_key="secret",
     )
     assert demo.company_domain is None  # any verified Google account may try; only registered people get in
+    production = dict(
+        _env_file=None,
+        app_env="production",
+        allowed_google_domain="*",
+        storage_backend="supabase",
+        supabase_url="https://abcd.supabase.co",
+        supabase_service_role_key="secret",
+    )
+    assert Settings(**production).company_domain is None  # allowed without HIPAA mode
     with pytest.raises(ValueError, match="company Google domain"):
         Settings(
+            hipaa_mode=True,
+            _env_file=None,
             app_env="production",
             allowed_google_domain="*",
             storage_backend="supabase",
@@ -129,3 +142,12 @@ def test_the_command_line_knows_every_table() -> None:
     )
     result = subprocess.run([sys.executable, "-c", check], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_report_notice_follows_hipaa_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import get_settings
+    from app.modules.reports.render import phi_notice
+
+    assert "internal use" in phi_notice()
+    monkeypatch.setattr(get_settings(), "hipaa_mode", True)
+    assert "HIPAA" in phi_notice()

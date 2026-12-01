@@ -1,7 +1,8 @@
+import os
 import uuid
 from collections.abc import AsyncIterator
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
@@ -16,11 +17,26 @@ def get_engine() -> AsyncEngine | None:
     settings = get_settings()
     if not settings.database_url:
         return None
+    pooling: dict[str, Any] = (
+        # Vercel runs many short-lived function instances (it sets VERCEL=1): no pooling here,
+        # Supabase's pooler does it.
+        {"poolclass": NullPool}
+        if os.environ.get("VERCEL")
+        # A long-running server (your PC, a VM, a container) keeps a few connections open, so a request
+        # doesn't pay for a new encrypted connection to the database every time. Kept small (at most 4)
+        # because Supabase's session pooler (port 5432) allows only about 15 connections in total; on a PC,
+        # prefer its transaction pooler (port 6543), which shares connections and has no such limit.
+        else {
+            "pool_size": 2,
+            "max_overflow": 2,
+            "pool_timeout": 15,
+            "pool_pre_ping": True,
+            "pool_recycle": 120,
+        }
+    )
     return create_async_engine(
         settings.database_url,
-        # Vercel runs many short-lived function instances, so connections are not pooled here;
-        # Supabase's pooler does the pooling.
-        poolclass=NullPool,
+        **pooling,
         # Supabase's transaction pooler (used on Vercel) shares connections between requests, so no
         # prepared statement may be cached or reused by name.
         connect_args={

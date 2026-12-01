@@ -202,6 +202,7 @@ export type ClaimDetail = ClaimListItem & {
   check_status: string | null;
   cashed_date: string | null;
   payment_posted_date: string | null;
+  worked_date: string | null;
   eob: { file_name: string; uploaded_at: string } | null;
   review_reason: string | null;
   notes: ClaimNote[];

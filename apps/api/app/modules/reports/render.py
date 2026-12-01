@@ -25,7 +25,16 @@ from app.modules.reports.catalogue import Result
 from app.modules.reports.schemas import Column
 
 ORGANISATION = "Empire Networks Pvt Ltd"
-PHI_NOTICE = "Contains patient information (PHI). Store and share it only as your HIPAA policy allows."
+
+
+def phi_notice() -> str:
+    """The notice printed on report files that contain patient details."""
+    # HIPAA: in HIPAA mode the notice points to the HIPAA policy.
+    if get_settings().hipaa_mode:
+        return "Contains patient information (PHI). Store and share it only as your HIPAA policy allows."
+    return "Confidential: contains patient details. For internal use by the AR team only."
+
+
 NAVY = colors.HexColor("#0B1D33")
 LINE = colors.HexColor("#E5E7ED")
 SOFT = colors.HexColor("#F4F5F8")
@@ -145,7 +154,7 @@ def to_xlsx(result: Result, meta: Meta) -> bytes:
     generated = local(meta.generated_at).strftime("%d %b %Y %H:%M")
     sheet.write_string(4, 0, f"Generated {generated} by {meta.generated_by}, {meta.reference}", quiet)
     if meta.contains_phi:
-        sheet.write_string(5, 0, PHI_NOTICE, warn)
+        sheet.write_string(5, 0, phi_notice(), warn)
     header = 7
     for col, c in enumerate(result.columns):
         sheet.write_string(header, col, c.label, head)
@@ -213,7 +222,7 @@ def to_xlsx(result: Result, meta: Meta) -> bytes:
         *[("Note", n) for n in result.notes],
     ]
     if meta.contains_phi:
-        lines.append(("Patient information", PHI_NOTICE))
+        lines.append(("Patient information", phi_notice()))
     for i, (label, value) in enumerate(lines):
         about.write_string(i, 0, label, head)
         about.write_string(i, 1, value)
@@ -322,7 +331,7 @@ def to_pdf(result: Result, meta: Meta) -> bytes:
         ),
     ]
     if meta.contains_phi:
-        story.append(Paragraph(f'<font color="#D24D57"><b>{PHI_NOTICE}</b></font>', meta_style))
+        story.append(Paragraph(f'<font color="#D24D57"><b>{phi_notice()}</b></font>', meta_style))
     story.append(Spacer(1, 4 * mm))
 
     def para(c: Column, value: Any, style: ParagraphStyle) -> Any:

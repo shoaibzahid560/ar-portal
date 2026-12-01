@@ -98,6 +98,7 @@ class ClaimDetail(ClaimListItem):
     check_status: str | None
     cashed_date: date | None
     payment_posted_date: date | None
+    worked_date: date | None
     eob: EobOut | None
     review_reason: str | None
     notes: list[NoteOut]
@@ -135,6 +136,7 @@ class ClaimUpdate(BaseModel):
     cashed_date: date | None = None
     payment_posted_date: date | None = None
     followup_date: date | None = None
+    worked_date: date | None = None
     assigned_user_id: uuid.UUID | None = None
     needs_review: Literal[False] | None = None
     priority: Priority | None = None

@@ -51,6 +51,7 @@ const ROWS: Row[] = [
   { label: "Claim status", value: (c) => c.claim_status ?? "—" },
   { label: "Assigned to", value: (c) => c.assigned_to?.name ?? "Unassigned" },
   { label: "Follow-up", value: (c) => formatDate(c.followup_date) },
+  { label: "Worked", value: (c) => formatDate(c.worked_date) },
   { label: "Notes", value: (c) => String(c.notes.length) },
 ];
 

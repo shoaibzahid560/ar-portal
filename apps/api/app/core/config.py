@@ -1,3 +1,4 @@
+from datetime import timedelta
 from functools import lru_cache
 from typing import Literal, Self
 from urllib.parse import quote, unquote
@@ -25,9 +26,13 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     # Company Google Workspace domain, e.g. hiredbillingsupport.com. Required outside local development.
-    # "*" accepts any verified Google account (still only registered, active people): for a demo or staging
-    # copy with fake data, never for production.
+    # "*" accepts any verified Google account (still only registered, active people): for a team without
+    # Google Workspace. APP_ENV=production insists on a real domain, so such a team keeps APP_ENV=staging.
     allowed_google_domain: str = ""
+
+    # HIPAA mode, off by default. Everything it changes is marked "HIPAA:" in the code and listed in
+    # COMPLIANCE.md, together with what else must be in place before switching it on (HIPAA_MODE=true).
+    hipaa_mode: bool = False
 
     # "Today" for follow-up dates and aging is the team's local date, not the server's.
     business_timezone: str = "Asia/Karachi"
@@ -85,8 +90,11 @@ class Settings(BaseSettings):
     def require_company_domain_outside_local(self) -> Self:
         if self.app_env != "local" and not self.allowed_google_domain:
             raise ValueError("ALLOWED_GOOGLE_DOMAIN must be set outside local development")
-        if self.app_env == "production" and self.allowed_google_domain == "*":
-            raise ValueError("Production must restrict sign-in to the company Google domain, not '*'")
+        # HIPAA: with HIPAA mode, production sign-in is limited to the company's Google Workspace domain.
+        if self.hipaa_mode and self.app_env == "production" and self.allowed_google_domain == "*":
+            raise ValueError(
+                "With HIPAA mode, production must restrict sign-in to the company Google domain, not '*'"
+            )
         return self
 
     @model_validator(mode="after")
@@ -96,6 +104,16 @@ class Settings(BaseSettings):
         if self.storage_backend == "supabase" and not (self.supabase_url and self.supabase_service_role_key):
             raise ValueError("STORAGE_BACKEND=supabase needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
         return self
+
+    # HIPAA: automatic sign-out. HIPAA mode ends sessions after 30 minutes idle and 12 hours in total;
+    # otherwise after 8 hours idle and 24 hours in total (about a working day).
+    @property
+    def session_idle(self) -> timedelta:
+        return timedelta(minutes=30) if self.hipaa_mode else timedelta(hours=8)
+
+    @property
+    def session_lifetime(self) -> timedelta:
+        return timedelta(hours=12) if self.hipaa_mode else timedelta(hours=24)
 
     @property
     def company_domain(self) -> str | None:

@@ -76,6 +76,7 @@ FIELD_LABELS = {
     "cashed_date": "Cashed date",
     "payment_posted_date": "Payment posted",
     "followup_date": "Follow-up",
+    "worked_date": "Worked date",
     "assigned_user_id": "Assigned to",
     "work_state": "Work status",
     "priority": "Priority",
@@ -235,6 +236,7 @@ STATEMENT_COLUMNS = [
     Column(key="work_state", label="Work status"),
     Column(key="assigned_to", label="Assigned to"),
     Column(key="followup", label="Follow-up", kind="date"),
+    Column(key="worked", label="Worked", kind="date"),
     Column(key="aging_days", label="Aging (days)", kind="int"),
 ]
 
@@ -267,6 +269,7 @@ async def statement(ctx: Ctx, f: Filters, today: date, targets: Targets) -> Resu
                 "work_state": WORK_STATE_LABELS[c.work_state],
                 "assigned_to": names[c.assigned_user_id][0] if c.assigned_user_id in names else "Unassigned",
                 "followup": c.followup_date,
+                "worked": c.worked_date,
                 "aging_days": aging(c.service_date, today)[0],
             }
         )

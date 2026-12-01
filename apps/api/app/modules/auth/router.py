@@ -72,7 +72,7 @@ async def google_callback(request: Request, db: DbSession) -> RedirectResponse:
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=int(service.ABSOLUTE_LIFETIME.total_seconds()),
+        max_age=int(service.session_lifetime().total_seconds()),
         path="/",
         httponly=True,
         secure=not settings.is_local,

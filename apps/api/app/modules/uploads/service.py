@@ -78,6 +78,7 @@ WORK_FIELDS = (
     "action_taken",
     "payment_posted_date",
     "followup_date",
+    "worked_date",
     "eob_storage_key",
     "assigned_user_id",
 )

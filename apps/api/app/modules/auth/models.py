@@ -10,7 +10,7 @@ from app.core.orm import Base, CreatedAt
 class UserSession(CreatedAt, Base):
     """
     A signed-in browser. The cookie holds a random token; only its hash is stored here.
-    Sessions end after 30 minutes idle or 12 hours in total, or when revoked.
+    Sessions end after a time idle and a time in total (shorter in HIPAA mode, see config), or when revoked.
     """
 
     __tablename__ = "sessions"

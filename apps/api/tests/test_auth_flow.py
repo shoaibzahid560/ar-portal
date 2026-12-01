@@ -8,6 +8,7 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 
 from app import cli
+from app.core.config import get_settings
 from app.core.context import Ctx, require
 from app.main import app
 from tests.auth_helpers import app_uses_test_database, sign_in_as
@@ -107,13 +108,31 @@ def test_signed_out_session_stops_working(monkeypatch: pytest.MonkeyPatch) -> No
     assert stolen.get("/api/auth/me").status_code == 401
 
 
-def test_idle_session_expires_after_30_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
-    browser, _ = sign_in_as(monkeypatch, ASSOCIATE)
+def _idle(minutes: int) -> None:
     run_sql(
-        "UPDATE ar.sessions SET last_seen_at = now() - interval '31 minutes' "
+        f"UPDATE ar.sessions SET last_seen_at = now() - interval '{minutes} minutes' "
         "WHERE id = (SELECT id FROM ar.sessions ORDER BY created_at DESC LIMIT 1)",
         commit=True,
     )
+
+
+def test_idle_session_expires_after_a_working_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser, _ = sign_in_as(monkeypatch, ASSOCIATE)
+
+    _idle(31)
+    still_signed_in = browser.get("/api/auth/me").status_code
+    _idle(8 * 60 + 1)
+    signed_out = browser.get("/api/auth/me").status_code
+
+    assert still_signed_in == 200
+    assert signed_out == 401
+
+
+def test_hipaa_mode_signs_out_after_30_minutes_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "hipaa_mode", True)
+    browser, _ = sign_in_as(monkeypatch, ASSOCIATE)
+
+    _idle(31)
 
     assert browser.get("/api/auth/me").status_code == 401
 

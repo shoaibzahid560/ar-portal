@@ -126,6 +126,7 @@ async def detail(ctx: Ctx, claim: Claim) -> ClaimDetail:
         check_status=claim.check_status,
         cashed_date=claim.cashed_date,
         payment_posted_date=claim.payment_posted_date,
+        worked_date=claim.worked_date,
         eob=EobOut(file_name=claim.eob_file_name, uploaded_at=claim.eob_uploaded_at)
         if claim.eob_file_name and claim.eob_uploaded_at
         else None,
@@ -209,6 +210,9 @@ async def update(ctx: Ctx, claim_id: uuid.UUID, body: ClaimUpdate) -> ClaimDetai
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST, f"“{value}” isn't an option for {field.replace('_', ' ')}."
             )
+
+    if "worked_date" in sent and body.worked_date is not None and body.worked_date > business_today():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The worked date can't be in the future.")
 
     if "assigned_user_id" in sent and body.assigned_user_id not in (None, claim.assigned_user_id):
         options = {user_id for user_id, _, _ in await repository.assignees(ctx.db, claim.practice_id)}
@@ -424,6 +428,7 @@ WORK_FIELDS = (
     "action_taken",
     "payment_posted_date",
     "followup_date",
+    "worked_date",
     "eob_storage_key",
 )
 

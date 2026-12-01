@@ -1,13 +1,15 @@
-# Deploying a demo copy on Vercel (free) and Supabase (free)
+# Deploying the portal on Vercel and Supabase (free plans)
 
-This puts a **demo copy** of the portal online, with **fake data only**.
+This puts the portal online for the internal AR team: a web app and an API on Vercel, with the database and
+uploaded files on Supabase.
 
-- **No real patient data.** Vercel's free plan and Supabase's free plan don't come with a HIPAA Business
-  Associate Agreement. Only the synthetic sample sheets go into this copy.
-- **Personal, non-commercial use.** Vercel's free Hobby plan is for personal, non-commercial projects.
-  Use this copy as your own demo or portfolio. When the company runs the portal for real work, it moves to
-  Vercel Pro with the HIPAA add-on and Supabase with a BAA (see the build guideline, section 9).
-- Free Supabase projects pause after about a week without use; open the dashboard and press Restore.
+Good to know about the free plans:
+
+- **Supabase pauses a free project after about a week without use.** Open the dashboard and press
+  **Restore project**; it's back in a few minutes and nothing is lost.
+- **The free Supabase plan has no automatic backups.** Download important reports regularly, and keep the
+  original AR sheets you upload.
+- Paid plans remove both limits if the team relies on the portal every day.
 
 You'll create **one Supabase project** and **two Vercel projects** (the API and the web app) from the same
 GitHub repository. Allow about an hour.

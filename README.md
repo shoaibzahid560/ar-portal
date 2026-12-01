@@ -32,9 +32,8 @@ ar-portal/                Open this folder in VS Code; Git lives here
 | Phase D: claim lifecycle (mark complete, approve and close, return for correction, continue follow-up, close and reopen, priority) | Done |
 | M6: reports and exports (dashboard, 7 reports, CSV/Excel/PDF downloads with logging, report targets) | Done |
 | Client reporting (client organisations, Client Reporting Admin and User, approved client catalogue, client sign-in, delegation, patient detail switch) | Done |
-| Demo deploy on Vercel and Supabase free plans, with fake data only (see DEPLOY.md) | Ready |
-| Production deploy (Vercel Pro with HIPAA add-on, Supabase with BAA) | Needs the paid plans |
-| M6 reports and exports | Next |
+| Online on Vercel and Supabase (see DEPLOY.md) | Done |
+| Separate follow-up date and worked date; faster local database connections | Done |
 | Staging and production deploy (Vercel, Supabase) | Needs a company Google account and Vercel Pro |
 
 ## Prerequisites
@@ -74,6 +73,7 @@ in `apps\api` before restarting. If you forget, the dashboard badge says "Databa
 
 ## Data safety
 
-Development and testing use only the synthetic sample sheets. Real AR sheets contain patient information
-and go only into production, once the Vercel and Supabase Business Associate Agreements are in place.
+The portal is an internal tool for the AR team. Access is limited to registered people, every action is in
+the audit log, and report files with patient details are marked confidential. HIPAA-specific rules are
+switched off and kept ready behind one setting: see COMPLIANCE.md.
 `.env`, `.env.local` and uploaded files (`apps/api/.storage/`) are never committed.

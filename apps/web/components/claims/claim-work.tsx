@@ -44,7 +44,8 @@ const MONEY_FIELDS = [
 const DATE_FIELDS = [
   { key: "cashed_date", label: "Cashed date" },
   { key: "payment_posted_date", label: "Payment posted date" },
-  { key: "followup_date", label: "Follow-up / worked date" },
+  { key: "followup_date", label: "Follow-up date" },
+  { key: "worked_date", label: "Worked date" },
 ] as const;
 
 type FormKey =
@@ -53,6 +54,14 @@ type FormKey =
   | (typeof DATE_FIELDS)[number]["key"]
   | "assigned_user_id";
 type FormState = Record<FormKey, string>;
+
+/** Today as yyyy-mm-dd in the browser's own time zone, for the date picker's limit. */
+function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
 
 const MONEY = /^\d{1,7}(\.\d{1,2})?$/;
 
@@ -68,6 +77,7 @@ function initialForm(claim: ClaimDetail): FormState {
     cashed_date: claim.cashed_date ?? "",
     payment_posted_date: claim.payment_posted_date ?? "",
     followup_date: claim.followup_date ?? "",
+    worked_date: claim.worked_date ?? "",
     assigned_user_id: claim.assigned_to?.id ?? "",
   };
 }
@@ -345,6 +355,8 @@ function WorkForm({
               type="date"
               className={cn(inputClass, "w-full")}
               value={form[key]}
+              // A claim can't have been worked on a day that hasn't happened yet.
+              max={key === "worked_date" ? today() : undefined}
               disabled={!canWork}
               onChange={(e) => set(key, e.target.value)}
             />
