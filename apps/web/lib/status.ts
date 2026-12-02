@@ -33,6 +33,7 @@ export const UPLOAD_STATUSES = {
   rejected: { label: "Turned down", tone: "neutral" },
   discarded: { label: "Discarded", tone: "neutral" },
   reversed: { label: "Reversed", tone: "danger" },
+  deleted: { label: "In Deleted Claims", tone: "danger" },
   failed: { label: "Failed", tone: "danger" },
 } as const satisfies Record<string, { label: string; tone: Tone }>;
 

@@ -84,6 +84,7 @@ def test_deployed_copies_need_persistent_storage_and_a_real_domain_in_production
     with pytest.raises(ValueError, match="company Google domain"):
         Settings(
             hipaa_mode=True,
+            google_sign_in=True,
             _env_file=None,
             app_env="production",
             allowed_google_domain="*",
@@ -91,6 +92,21 @@ def test_deployed_copies_need_persistent_storage_and_a_real_domain_in_production
             supabase_url="https://abcd.supabase.co",
             supabase_service_role_key="secret",
         )
+
+
+def test_without_google_sign_in_no_google_domain_is_needed() -> None:
+    deployed = Settings(
+        _env_file=None,
+        google_sign_in=False,
+        app_env="production",
+        allowed_google_domain="",
+        storage_backend="supabase",
+        supabase_url="https://abcd.supabase.co",
+        supabase_service_role_key="secret",
+    )
+    assert deployed.google_sign_in is False
+    with pytest.raises(ValueError, match="ALLOWED_GOOGLE_DOMAIN"):
+        Settings(_env_file=None, google_sign_in=True, app_env="staging", allowed_google_domain="")
 
 
 def test_supabase_storage_calls_the_private_bucket(monkeypatch: pytest.MonkeyPatch) -> None:

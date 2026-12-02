@@ -12,9 +12,12 @@ from app.core.config import get_settings
 from app.core.context import Ctx, require
 from app.core.storage import get_storage
 from app.modules.notifications import service as notify
-from app.modules.uploads import service
+from app.modules.uploads import deletion, service
 from app.modules.uploads.models import Upload
 from app.modules.uploads.schemas import (
+    DeletedBatch,
+    DeletedClaim,
+    PurgeResult,
     Reason,
     RowDecision,
     UploadDetail,
@@ -31,12 +34,23 @@ CanCreate = Annotated[Ctx, Depends(require("uploads.create"))]
 CanDecide = Annotated[Ctx, Depends(require("claims.review"))]
 CanCommit = Annotated[Ctx, Depends(require("uploads.commit"))]
 CanReverse = Annotated[Ctx, Depends(require("uploads.reverse"))]
-UploadView = Literal["all", "awaiting", "previews", "with-errors", "failed", "reversed"]
-VIEWS: tuple[UploadView, ...] = ("all", "awaiting", "previews", "with-errors", "failed", "reversed")
+CanDelete = Annotated[Ctx, Depends(require("claims.delete"))]
+CanPurge = Annotated[Ctx, Depends(require("claims.purge"))]
+UploadView = Literal["all", "awaiting", "previews", "with-errors", "failed", "reversed", "deleted"]
+VIEWS: tuple[UploadView, ...] = (
+    "all",
+    "awaiting",
+    "previews",
+    "with-errors",
+    "failed",
+    "reversed",
+    "deleted",
+)
 
 
 def _filtered(view: str):  # type: ignore[no-untyped-def]
-    statement = select(Upload)
+    # Deleted uploads appear only in the Deleted view.
+    statement = select(Upload).where(Upload.status != "deleted")
     match view:
         case "awaiting":
             return statement.where(Upload.status == "submitted")
@@ -48,6 +62,8 @@ def _filtered(view: str):  # type: ignore[no-untyped-def]
             return statement.where(Upload.status == "failed")
         case "reversed":
             return statement.where(Upload.status == "reversed")
+        case "deleted":
+            return select(Upload).where(Upload.status == "deleted")
     return statement
 
 
@@ -76,6 +92,12 @@ async def upload_counts(ctx: CanView) -> dict[str, int]:
         statement = service.visible_uploads(_filtered(view), ctx)
         counts[view] = await ctx.db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     return counts
+
+
+@router.get("/deleted", response_model=list[DeletedBatch])
+async def deleted_uploads(ctx: CanDelete) -> list[DeletedBatch]:
+    """Deleted Claims: uploads whose claims were moved there, newest first."""
+    return await deletion.deleted_batches(ctx)
 
 
 @router.get("/{upload_id}", response_model=UploadDetail)
@@ -126,6 +148,30 @@ async def reject(ctx: CanCommit, upload_id: uuid.UUID, body: Reason) -> UploadDe
 async def reverse(ctx: CanReverse, upload_id: uuid.UUID, body: Reason) -> UploadDetail:
     """Undo a committed upload while none of its claims has been worked. A reason is required."""
     return await service.reverse(ctx, upload_id, body.reason)
+
+
+@router.post("/{upload_id}/delete", response_model=UploadDetail)
+async def delete_upload(ctx: CanDelete, upload_id: uuid.UUID, body: Reason) -> UploadDetail:
+    """Move every claim this upload created to Deleted Claims. A reason is required; it can be restored."""
+    return await deletion.delete_upload(ctx, upload_id, body.reason)
+
+
+@router.post("/{upload_id}/restore", response_model=UploadDetail)
+async def restore_upload(ctx: CanDelete, upload_id: uuid.UUID) -> UploadDetail:
+    """Bring a deleted upload's claims back exactly as they were."""
+    return await deletion.restore_upload(ctx, upload_id)
+
+
+@router.post("/{upload_id}/purge", response_model=PurgeResult)
+async def purge_upload(ctx: CanPurge, upload_id: uuid.UUID) -> PurgeResult:
+    """Delete a deleted upload permanently: the upload, its claims, their notes and files, and its file.
+    Only the audit log keeps a record."""
+    return await deletion.purge_upload(ctx, upload_id)
+
+
+@router.get("/{upload_id}/deleted-claims", response_model=list[DeletedClaim])
+async def deleted_claims(ctx: CanDelete, upload_id: uuid.UUID) -> list[DeletedClaim]:
+    return await deletion.deleted_claims(ctx, upload_id)
 
 
 @router.get("/{upload_id}/errors.csv")

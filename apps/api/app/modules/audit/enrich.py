@@ -7,7 +7,7 @@ may see that claim; everything else here is already visible to anyone who can re
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.context import Ctx
 from app.modules.audit.models import AuditEvent
@@ -62,6 +62,27 @@ async def enrich(ctx: Ctx, rows: Sequence[tuple[AuditEvent, User | None]]) -> li
         if uploads
         else {}
     )
+    # Uploads and claims deleted permanently are gone from their tables; the audit log kept their labels.
+    removed: dict[tuple[str, str], str] = {}
+    gone_uploads = {str(i) for i in uploads} - {str(i) for i in upload_numbers}
+    gone_claims = {str(i) for i in claim_ids} - {str(i) for i in claim_numbers}
+    if gone_uploads or gone_claims:
+        found = await db.execute(
+            select(AuditEvent.entity_type, AuditEvent.entity_id, AuditEvent.after).where(
+                or_(
+                    and_(
+                        AuditEvent.action.in_(("upload.purged", "upload.removed")),
+                        AuditEvent.entity_id.in_(gone_uploads),
+                    ),
+                    and_(AuditEvent.action == "claim.deleted", AuditEvent.entity_id.in_(gone_claims)),
+                )
+            )
+        )
+        for kind, entity, after in found:
+            name = (after or {}).get(kind)
+            if name:
+                removed[(kind, entity)] = f"{name} (deleted)"
+
     practices = _ids(by_type.get("practice", set()))
     practice_names = (
         dict((await db.execute(select(Practice.id, Practice.name).where(Practice.id.in_(practices)))).all())
@@ -141,10 +162,14 @@ async def enrich(ctx: Ctx, rows: Sequence[tuple[AuditEvent, User | None]]) -> li
                 key = next(iter(_ids({entity})), None)
                 if key in claim_numbers:
                     label, link = claim_label(claim_numbers[key]), f"/claims/{entity}"
+                else:
+                    label = removed.get(("claim", entity))
             case "upload":
                 key = next(iter(_ids({entity})), None)
                 if key in upload_numbers:
                     label, link = upload_label(upload_numbers[key]), f"/uploads/{entity}"
+                else:
+                    label = removed.get(("upload", entity))
             case "user":
                 label, link = names.get(entity), "/admin/users"
             case "practice":

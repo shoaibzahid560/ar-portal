@@ -19,6 +19,8 @@ def visible(statement: Select, ctx: Ctx) -> Select:
     Per practice: claims.view_practice shows every claim; claims.view_team shows unassigned claims and claims
     of people in the person's teams; claims.view shows only claims assigned to them.
     """
+    # Claims in Deleted Claims are out of everyone's sight until restored. (Deleted Claims has its own list.)
+    statement = statement.where(Claim.deleted_at.is_(None))
     access = ctx.access
     whole = access.practices_with("claims.view_practice")
     if whole is None:
@@ -49,9 +51,11 @@ def visible(statement: Select, ctx: Ctx) -> Select:
 
 
 def active(statement: Select) -> Select:
-    """Leaves out lines merged into an earlier claim and claims withdrawn by a reversed upload.
-    Every list, count and total uses this."""
-    return statement.where(Claim.merged_into_id.is_(None), Claim.withdrawn_at.is_(None))
+    """Leaves out lines merged into an earlier claim, claims withdrawn by a reversed upload and claims in
+    Deleted Claims. Every list, count and total uses this."""
+    return statement.where(
+        Claim.merged_into_id.is_(None), Claim.withdrawn_at.is_(None), Claim.deleted_at.is_(None)
+    )
 
 
 def apply_view(statement: Select, view: str, ctx: Ctx, today: date) -> Select:
@@ -183,6 +187,7 @@ async def same_visit(db: AsyncSession, claim: Claim) -> list[Claim]:
             Claim.id != claim.id,
             Claim.merged_into_id.is_(None),
             Claim.withdrawn_at.is_(None),
+            Claim.deleted_at.is_(None),
         )
         .order_by(Claim.number)
     )

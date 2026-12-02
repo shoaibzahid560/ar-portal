@@ -10,7 +10,8 @@ from app.core.orm import Base, CreatedAt
 
 # processing: being read. preview: checked, nothing created yet. submitted: waiting for a second person.
 # committed: claims created or updated. rejected / discarded: nothing created.
-# reversed: committed, then undone. failed: the file couldn't be used.
+# reversed: committed, then undone. deleted: committed, then its claims moved to Deleted Claims (a permanent
+# delete then removes the upload itself). failed: the file couldn't be used.
 UPLOAD_STATUSES = (
     "processing",
     "preview",
@@ -19,6 +20,7 @@ UPLOAD_STATUSES = (
     "rejected",
     "discarded",
     "reversed",
+    "deleted",
     "failed",
 )
 ROW_CLASSES = ("new", "duplicate", "changed", "repeat")
@@ -67,6 +69,9 @@ class Upload(CreatedAt, Base):
     reversed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reverse_reason: Mapped[str | None] = mapped_column(Text)
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delete_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class UploadError(Base):

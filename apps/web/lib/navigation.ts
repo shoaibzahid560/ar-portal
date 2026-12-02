@@ -91,6 +91,7 @@ export const NAV_MODULES: NavModule[] = [
       { slug: "with-errors", label: "With Errors" },
       { slug: "failed", label: "Failed" },
       { slug: "reversed", label: "Reversed" },
+      { slug: "deleted", label: "Deleted" },
     ],
   },
   {
@@ -125,6 +126,11 @@ export const NAV_MODULES: NavModule[] = [
       { slug: "returned", label: "Returned" },
       { slug: "needs-review", label: "Needs Review" },
       { slug: "closed", label: "Closed" },
+      {
+        slug: "deleted",
+        label: "Deleted Claims",
+        permission: "claims.delete",
+      },
     ],
   },
   {

@@ -29,6 +29,7 @@ from app.modules.claims.schemas import (
     Resolve,
     StatusCount,
 )
+from app.modules.uploads.deletion import deleted_count
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/claims", tags=["claims"])
@@ -89,6 +90,9 @@ async def claim_counts(ctx: CanView) -> dict[str, int]:
     merged = repository.apply_view(repository.visible(select(Claim.id), ctx), "merged", ctx, today)
     counts["merged"] = await ctx.db.scalar(select(func.count()).select_from(merged.subquery())) or 0
     counts["open"] = counts["needs-review"]  # the Review screen's own view name
+    deleted = await deleted_count(ctx)
+    if deleted is not None:
+        counts["deleted"] = deleted
     return counts
 
 

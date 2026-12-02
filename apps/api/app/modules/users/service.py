@@ -1,13 +1,16 @@
 """Rules for managing employees. Every change is audited in the same transaction."""
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 
 from app.core import audit
 from app.core.context import Ctx, require_recent_sign_in
+from app.core.passwords import problem_with
 from app.core.schemas import NamedRef, RoleRef
 from app.core.scope import Scope, get_scope, require_within_scope
+from app.modules.auth.service import set_password
 from app.modules.notifications import service as notify
 from app.modules.users import repository
 from app.modules.users.models import User
@@ -19,6 +22,7 @@ def _bad_request(message: str) -> HTTPException:
 
 
 async def to_out(ctx: Ctx, users: list[User]) -> list[UserOut]:
+    now = datetime.now(UTC)
     ids = [u.id for u in users]
     roles = await repository.roles_by_id(ctx.db)
     practices = await repository.practices_for(ctx.db, ids)
@@ -49,6 +53,9 @@ async def to_out(ctx: Ctx, users: list[User]) -> list[UserOut]:
             teams=teams.get(u.id, []),
             last_login_at=u.last_login_at,
             created_at=u.created_at,
+            has_password=u.password_hash is not None,
+            password_must_change=u.password_must_change,
+            locked=u.locked_until is not None and u.locked_until > now,
         )
         for u in users
     ]
@@ -134,6 +141,8 @@ async def create_user(ctx: Ctx, body: UserCreate) -> UserOut:
         raise HTTPException(status.HTTP_409_CONFLICT, "This employee code is already in use.")
     practice_ids, team_ids = set(body.practice_ids), set(body.team_ids)
     await _check_assignments(ctx, scope, practice_ids, team_ids)
+    if body.password is not None and (problem := problem_with(body.password, body.email)):
+        raise _bad_request(f"Temporary password: {problem}")
 
     user = User(
         email=body.email,
@@ -143,6 +152,8 @@ async def create_user(ctx: Ctx, body: UserCreate) -> UserOut:
         role_id=role.id,
         status="active",
     )
+    if body.password is not None:
+        set_password(user, body.password, temporary=True)
     ctx.db.add(user)
     await ctx.db.flush()
     await repository.replace_practices(ctx.db, user.id, practice_ids)
@@ -160,6 +171,7 @@ async def create_user(ctx: Ctx, body: UserCreate) -> UserOut:
             "role": role.key,
             "practice_ids": sorted(map(str, practice_ids)),
             "team_ids": sorted(map(str, team_ids)),
+            "temporary_password": body.password is not None,  # whether one was given, never the password
         },
     )
     notify.send(
@@ -252,6 +264,40 @@ async def update_user(ctx: Ctx, user_id: uuid.UUID, body: UserUpdate) -> UserOut
 
 def roles_by_key_name(roles: dict, key: object) -> str:
     return next((r.name for r in roles.values() if r.key == key), str(key))
+
+
+async def reset_password(ctx: Ctx, user_id: uuid.UUID, password: str) -> UserOut:
+    """Gives a temporary password (also unlocks the account). The person must change it at sign-in, and is
+    signed out everywhere now."""
+    scope = await get_scope(ctx)
+    user = await _load(ctx, scope, user_id)
+    if user.id == ctx.user.id:
+        raise _bad_request("To change your own password, use Change password in your profile menu.")
+    await _guard_target(ctx, user)
+    if user.status == "deactivated":
+        raise _bad_request("This account is deactivated.")
+    if problem := problem_with(password, user.email):
+        raise _bad_request(problem)
+    set_password(user, password, temporary=True)
+    await repository.revoke_all_sessions(ctx.db, user.id)
+    audit.record(
+        ctx.db,
+        action="user.password_reset",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=ctx.user.id,
+    )
+    notify.send(
+        ctx.db,
+        await notify.oversight(ctx.db),
+        kind="user.password_reset",
+        title=f"{ctx.user.full_name} gave {user.full_name} a temporary password",
+        link="/admin/users",
+        actor=ctx.user.id,
+    )
+    await ctx.db.commit()
+    await ctx.db.refresh(user)
+    return (await to_out(ctx, [user]))[0]
 
 
 async def deactivate_user(ctx: Ctx, user_id: uuid.UUID) -> UserOut:

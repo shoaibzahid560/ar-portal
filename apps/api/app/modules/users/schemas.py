@@ -45,6 +45,10 @@ class UserOut(BaseModel):
     teams: list[NamedRef]
     last_login_at: datetime | None
     created_at: datetime
+    # Sign-in: whether a password has been given, and whether it is still the temporary one or locked.
+    has_password: bool = False
+    password_must_change: bool = False
+    locked: bool = False
 
 
 class UserCreate(BaseModel):
@@ -57,6 +61,8 @@ class UserCreate(BaseModel):
     role_key: str
     practice_ids: list[uuid.UUID] = []
     team_ids: list[uuid.UUID] = []
+    # A temporary password to tell the person. They must choose their own at the first sign-in.
+    password: str | None = Field(default=None, max_length=200)
 
     @field_validator("email")
     @classmethod

@@ -536,7 +536,11 @@ async def productivity(ctx: Ctx, f: Filters, today: date, targets: Targets) -> R
     closed_rows = (
         list(
             await ctx.db.scalars(
-                select(Claim).where(cast(Claim.id, Text).in_(closed_claims), Claim.work_state == "closed")
+                select(Claim).where(
+                    cast(Claim.id, Text).in_(closed_claims),
+                    Claim.work_state == "closed",
+                    Claim.deleted_at.is_(None),
+                )
             )
         )
         if closed_claims

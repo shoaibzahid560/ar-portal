@@ -65,6 +65,7 @@ async def create_followup_reminders(db: AsyncSession, user_id: uuid.UUID, today:
             Claim.assigned_user_id == user_id,
             Claim.merged_into_id.is_(None),
             Claim.withdrawn_at.is_(None),
+            Claim.deleted_at.is_(None),
             Claim.work_state == "open",  # nothing to follow up once marked complete or closed
             condition,
         )

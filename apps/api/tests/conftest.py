@@ -9,6 +9,7 @@ import tempfile
 os.environ["APP_ENV"] = "local"
 os.environ["DATABASE_URL"] = ""
 os.environ["WEB_ORIGIN"] = "http://localhost:3000"
+os.environ["GOOGLE_SIGN_IN"] = "true"  # most tests sign people in through a simulated Google answer
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
 os.environ["GOOGLE_CLIENT_SECRET"] = "test-client-secret"
 os.environ["ALLOWED_GOOGLE_DOMAIN"] = "example.com"

@@ -6,6 +6,7 @@ from fastapi.responses import Response
 
 from app.core.context import Ctx, require
 from app.core.schemas import NamedRef
+from app.modules.auth.schemas import PasswordSet
 from app.modules.clients import reports, service
 from app.modules.clients.reports import ClientCatalogueItem, ClientContext, ClientExportRequest, ClientFilters
 from app.modules.clients.service import (
@@ -56,6 +57,13 @@ async def update_user(
     ctx: CanManage, org_id: uuid.UUID, user_id: uuid.UUID, body: ClientUserUpdate
 ) -> ClientUserOut:
     return await service.update_client_user(ctx, org_id, user_id, body)
+
+
+@router.post("/{org_id}/users/{user_id}/password", response_model=ClientUserOut)
+async def reset_password(
+    ctx: CanManage, org_id: uuid.UUID, user_id: uuid.UUID, body: PasswordSet
+) -> ClientUserOut:
+    return await service.reset_client_user_password(ctx, org_id, user_id, body.password)
 
 
 @router.post("/{org_id}/users/{user_id}/deactivate", response_model=ClientUserOut)
@@ -131,6 +139,11 @@ async def portal_update_user(
     ctx: CanManageUsers, user_id: uuid.UUID, body: ClientUserUpdate
 ) -> ClientUserOut:
     return await service.update_client_user(ctx, None, user_id, body)
+
+
+@portal.post("/users/{user_id}/password", response_model=ClientUserOut)
+async def portal_reset_password(ctx: CanManageUsers, user_id: uuid.UUID, body: PasswordSet) -> ClientUserOut:
+    return await service.reset_client_user_password(ctx, None, user_id, body.password)
 
 
 @portal.post("/users/{user_id}/deactivate", response_model=ClientUserOut)

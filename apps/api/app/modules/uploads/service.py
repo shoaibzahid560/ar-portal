@@ -206,7 +206,12 @@ async def _visits(ctx: Ctx, practice_id: uuid.UUID) -> dict[tuple[str, str, str]
     visits: dict[tuple[str, str, str], list[uuid.UUID]] = {}
     rows = await ctx.db.execute(
         select(Claim.id, Claim.patient_name, Claim.service_date, Claim.subscriber_id)
-        .where(Claim.practice_id == practice_id, Claim.merged_into_id.is_(None), Claim.withdrawn_at.is_(None))
+        .where(
+            Claim.practice_id == practice_id,
+            Claim.merged_into_id.is_(None),
+            Claim.withdrawn_at.is_(None),
+            Claim.deleted_at.is_(None),
+        )
         .order_by(Claim.number)
     )
     for claim_id, patient, service_date, subscriber_id in rows:
@@ -237,7 +242,7 @@ async def to_out(ctx: Ctx, uploads: list[Upload]) -> list[UploadOut]:
     people_ids = {
         p
         for u in uploads
-        for p in (u.uploaded_by, u.submitted_by, u.decided_by, u.reversed_by)
+        for p in (u.uploaded_by, u.submitted_by, u.decided_by, u.reversed_by, u.deleted_by)
         if p is not None
     }
     practices = (
@@ -306,6 +311,9 @@ async def to_out(ctx: Ctx, uploads: list[Upload]) -> list[UploadOut]:
             reversed_by=ref(u.reversed_by),
             reversed_at=u.reversed_at,
             reverse_reason=u.reverse_reason,
+            deleted_by=ref(u.deleted_by),
+            deleted_at=u.deleted_at,
+            delete_reason=u.delete_reason,
         )
         for u in uploads
     ]
@@ -340,6 +348,9 @@ async def detail(ctx: Ctx, upload: Upload) -> UploadDetail:
         can_commit=upload.status == "submitted" and may_commit and blocker is None,
         can_reject=upload.status == "submitted" and may_commit and ctx.user.id != upload.uploaded_by,
         can_reverse=upload.status == "committed" and ctx.access.has("uploads.reverse", practice),
+        can_delete=upload.status == "committed" and ctx.access.has("claims.delete", practice),
+        can_restore=upload.status == "deleted" and ctx.access.has("claims.delete", practice),
+        can_purge=upload.status == "deleted" and ctx.access.has("claims.purge", practice),
         commit_blocked_because=blocker if may_commit else None,
     )
     return UploadDetail(
@@ -363,7 +374,12 @@ async def rows_out(ctx: Ctx, upload: Upload, classification: str | None) -> list
         r.result_claim_id for r in rows if r.result_claim_id
     }
     claims = (
-        {c.id: c for c in await ctx.db.scalars(select(Claim).where(Claim.id.in_(claim_ids)))}
+        {
+            c.id: c
+            for c in await ctx.db.scalars(
+                select(Claim).where(Claim.id.in_(claim_ids), Claim.deleted_at.is_(None))
+            )
+        }
         if claim_ids
         else {}
     )
@@ -765,7 +781,12 @@ async def commit(ctx: Ctx, upload_id: uuid.UUID) -> UploadDetail:
         r.row_number
         for r in rows
         if r.decision == "update"
-        and ((t := targets.get(r.target_claim_id)) is None or t.merged_into_id or t.withdrawn_at)
+        and (
+            (t := targets.get(r.target_claim_id)) is None
+            or t.merged_into_id
+            or t.withdrawn_at
+            or t.deleted_at
+        )
     ]
     if stale:
         raise HTTPException(

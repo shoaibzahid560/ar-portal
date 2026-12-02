@@ -34,6 +34,8 @@ ELEVATED = frozenset(
         "grants.manage",
         "grants.approve",
         "reports.staff",  # staff-level reports (specification, section 4)
+        "claims.delete",  # moves a whole upload's claims to Deleted Claims
+        "claims.purge",  # deletes claims permanently
     }
 )
 REVIEW_EVERY = timedelta(days=90)

@@ -16,6 +16,8 @@ from app.modules.roles.models import Role
 from app.modules.users.models import User
 
 SESSION_COOKIE = "ar_session"
+# All a person signed in with a temporary password may do: see who they are, and choose their own password.
+TEMPORARY_PASSWORD_PATHS = frozenset({"/api/auth/me", "/api/auth/password/change"})
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,10 @@ async def get_ctx(request: Request, db: DbSession) -> Ctx:
     if active is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign-in required.")
     request.state.user_id = active.user.id  # lets refused requests be recorded with who tried
+    if active.user.password_must_change and request.url.path not in TEMPORARY_PASSWORD_PATHS:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Choose your own password first: the one you were given is temporary."
+        )
     role = await repository.get_role(db, active.user.role_id)
     access = await load_access(db, active.user.id, role.id)
     return Ctx(db=db, user=active.user, role=role, access=access, session=active.session)

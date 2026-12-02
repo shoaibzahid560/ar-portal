@@ -21,7 +21,7 @@ ar-portal/                Open this folder in VS Code; Git lives here
 
 | Area | Status |
 |---|---|
-| M0 foundation: Google sign-in, sessions, users, roles and permissions, practices, teams, audit log | Done |
+| M0 foundation: sign-in, sessions, users, roles and permissions, practices, teams, audit log | Done |
 | M1 uploads and claims: AR sheet upload and validation, claims with the sheet's work fields and dropdowns, notes, EOB, history | Done |
 | Bulk assignment and the review queue (same claim / separate claim) | Done |
 | M5 notifications | Done |
@@ -34,6 +34,8 @@ ar-portal/                Open this folder in VS Code; Git lives here
 | Client reporting (client organisations, Client Reporting Admin and User, approved client catalogue, client sign-in, delegation, patient detail switch) | Done |
 | Online on Vercel and Supabase (see DEPLOY.md) | Done |
 | Separate follow-up date and worked date; faster local database connections | Done |
+| Deleted Claims: delete a committed upload's claims, restore them, or delete the upload and its claims permanently (Portal Owner) | Done |
+| Email and password sign-in (temporary password from an administrator, forced change, lockout); Google sign-in switched off | Done |
 | Staging and production deploy (Vercel, Supabase) | Needs a company Google account and Vercel Pro |
 
 ## Prerequisites
@@ -47,9 +49,10 @@ Git, Node.js 20.9 or newer, Python 3.14, and access to the Supabase dev project.
 cd apps\api
 py -3.14 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
-copy .env.example .env          # then fill in DATABASE_URL and the Google values
+copy .env.example .env          # then fill in DATABASE_URL
 .venv\Scripts\alembic upgrade head
 .venv\Scripts\python -m app.cli create-admin you@company.com "Your Name"
+.venv\Scripts\python -m app.cli set-password you@company.com
 
 # Web
 cd ..\web

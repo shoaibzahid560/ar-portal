@@ -22,10 +22,17 @@ class Settings(BaseSettings):
     # The address people open in the browser. Google sends them back to <web_origin>/api/auth/google/callback.
     web_origin: str = "http://localhost:3000"
 
-    # Google sign-in (Google Cloud Console > APIs & Services > Credentials > OAuth client ID).
+    # People sign in with the email and password an administrator gives them. Google sign-in is kept in the
+    # code but off; GOOGLE_SIGN_IN=true shows "Sign in with Google" again, next to the password form.
+    # HIPAA: a password alone is one factor. Before HIPAA mode, turn Google sign-in back on with a Workspace
+    # domain that enforces 2-Step Verification, or add a second factor to password sign-in (COMPLIANCE.md).
+    google_sign_in: bool = False
+
+    # Google sign-in, when on (Google Cloud Console > APIs & Services > Credentials > OAuth client ID).
     google_client_id: str = ""
     google_client_secret: str = ""
-    # Company Google Workspace domain, e.g. hiredbillingsupport.com. Required outside local development.
+    # Company Google Workspace domain, e.g. hiredbillingsupport.com. Required outside local development when
+    # Google sign-in is on.
     # "*" accepts any verified Google account (still only registered, active people): for a team without
     # Google Workspace. APP_ENV=production insists on a real domain, so such a team keeps APP_ENV=staging.
     allowed_google_domain: str = ""
@@ -88,10 +95,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_company_domain_outside_local(self) -> Self:
-        if self.app_env != "local" and not self.allowed_google_domain:
-            raise ValueError("ALLOWED_GOOGLE_DOMAIN must be set outside local development")
+        if self.google_sign_in and self.app_env != "local" and not self.allowed_google_domain:
+            raise ValueError(
+                "With GOOGLE_SIGN_IN=true, ALLOWED_GOOGLE_DOMAIN must be set outside local development"
+            )
         # HIPAA: with HIPAA mode, production sign-in is limited to the company's Google Workspace domain.
-        if self.hipaa_mode and self.app_env == "production" and self.allowed_google_domain == "*":
+        if (
+            self.hipaa_mode
+            and self.google_sign_in
+            and self.app_env == "production"
+            and self.allowed_google_domain == "*"
+        ):
             raise ValueError(
                 "With HIPAA mode, production must restrict sign-in to the company Google domain, not '*'"
             )

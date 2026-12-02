@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.core.config import get_settings
@@ -7,7 +7,15 @@ from app.core.db import DbSession
 from app.core.schemas import NamedRef, RoleRef
 from app.core.security import new_token
 from app.modules.auth import google, repository, service
-from app.modules.auth.schemas import MeExtraRole, MeResponse, MeUser
+from app.modules.auth.schemas import (
+    MeExtraRole,
+    MeResponse,
+    MeUser,
+    PasswordChange,
+    PasswordLogin,
+    PasswordLoginResult,
+    SignInOptions,
+)
 from app.modules.users.repository import extra_roles_for
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -22,10 +30,64 @@ def _login_error(reason: str) -> RedirectResponse:
     return response
 
 
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(service.session_lifetime().total_seconds()),
+        path="/",
+        httponly=True,
+        secure=not get_settings().is_local,
+        samesite="lax",
+    )
+
+
+@router.get("/options", response_model=SignInOptions)
+async def sign_in_options() -> SignInOptions:
+    """Public. Which ways of signing in the login page shows."""
+    return SignInOptions(google=get_settings().google_sign_in)
+
+
+@router.post("/password/login", response_model=PasswordLoginResult)
+async def password_login(
+    body: PasswordLogin, request: Request, response: Response, db: DbSession
+) -> PasswordLoginResult:
+    """Public. Signs in with the email and password an administrator gave. Starts a session cookie."""
+    try:
+        token, user = await service.password_sign_in(
+            db,
+            body.email,
+            body.password,
+            ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except service.PasswordSignInError as error:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(error)) from None
+    _set_session_cookie(response, token)
+    return PasswordLoginResult(must_change_password=user.password_must_change)
+
+
+@router.post("/password/change", status_code=204)
+async def change_password(ctx: CurrentCtx, body: PasswordChange) -> Response:
+    """The signed-in person chooses a new password. Required after an administrator gave one."""
+    try:
+        await service.change_password(
+            ctx.db,
+            service.ActiveSession(session=ctx.session, user=ctx.user),
+            body.current_password,
+            body.new_password,
+        )
+    except service.PasswordSignInError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    return Response(status_code=204)
+
+
 @router.get("/google/login")
 async def google_login(client: bool = False) -> RedirectResponse:
     """Public. Sends the browser to Google's account chooser (?client=true for client staff)."""
     settings = get_settings()
+    if not settings.google_sign_in:
+        return _login_error("google_off")
     state, verifier = new_token(), new_token()
     response = RedirectResponse(
         google.authorization_url(state, verifier, company=not client), status_code=303
@@ -45,7 +107,8 @@ async def google_login(client: bool = False) -> RedirectResponse:
 @router.get("/google/callback")
 async def google_callback(request: Request, db: DbSession) -> RedirectResponse:
     """Public. Google sends the browser back here; a session starts if the person is allowed in."""
-    settings = get_settings()
+    if not get_settings().google_sign_in:
+        return _login_error("google_off")
     stored_state, _, verifier = request.cookies.get(OAUTH_COOKIE, "").partition(".")
     code = request.query_params.get("code")
     if not stored_state or not verifier or request.query_params.get("state") != stored_state:
@@ -69,15 +132,7 @@ async def google_callback(request: Request, db: DbSession) -> RedirectResponse:
 
     response = RedirectResponse("/dashboard", status_code=303)
     response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
-    response.set_cookie(
-        SESSION_COOKIE,
-        token,
-        max_age=int(service.session_lifetime().total_seconds()),
-        path="/",
-        httponly=True,
-        secure=not settings.is_local,
-        samesite="lax",
-    )
+    _set_session_cookie(response, token)
     return response
 
 

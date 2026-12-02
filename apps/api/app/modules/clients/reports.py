@@ -156,7 +156,10 @@ def _source(practices: set[uuid.UUID]) -> Callable[..., Awaitable[list[Claim]]]:
         if not wanted:
             return []
         statement: Select = select(Claim).where(
-            Claim.practice_id.in_(wanted), Claim.merged_into_id.is_(None), Claim.withdrawn_at.is_(None)
+            Claim.practice_id.in_(wanted),
+            Claim.merged_into_id.is_(None),
+            Claim.withdrawn_at.is_(None),
+            Claim.deleted_at.is_(None),
         )
         if f.payer:
             statement = statement.where(Claim.insurance_carrier.ilike(f"%{f.payer.strip()}%"))

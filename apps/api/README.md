@@ -54,18 +54,23 @@ Without it those tests are skipped. GitHub Actions runs them against a temporary
 
 ## Sign-in
 
-People sign in with Google, and the API lets them in only if their email is in `ar.users` and
-active. Sessions end after 30 minutes idle or 12 hours, or at sign-out.
+People sign in with their email and a password. Only registered, active accounts get in. An
+administrator gives each person a temporary password (Users, or Clients for client accounts); the person
+must choose their own at the first sign-in. Five wrong passwords lock the account for 15 minutes; an
+administrator's reset unlocks it. Passwords are stored only as scrypt hashes. Sessions end after 8 hours
+idle or 24 hours (HIPAA mode: 30 minutes and 12 hours), or at sign-out.
 
-Create the first System Administrator once per database (there is no web page for this):
+Create the first System Administrator once per database, then give it a password (there is no web page for
+either):
 
 ```powershell
 .venv\Scripts\python -m app.cli create-admin you@yourcompany.com "Your Name"
+.venv\Scripts\python -m app.cli set-password you@yourcompany.com
 ```
 
-Google settings go in `.env` (see `.env.example`): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-`ALLOWED_GOOGLE_DOMAIN`. The OAuth client's authorized redirect URI must be
-`http://localhost:3000/api/auth/google/callback` for local development.
+Google sign-in is still in the code, switched off. To offer it next to the password form, set
+`GOOGLE_SIGN_IN=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ALLOWED_GOOGLE_DOMAIN` in `.env`; the
+OAuth client's authorized redirect URI must be `http://localhost:3000/api/auth/google/callback` locally.
 
 ## Uploads and claims (M1)
 
@@ -101,7 +106,7 @@ Follow-up reminders are created when the person next opens the portal, so no bac
 | `app/core/orm.py` | Base class for tables; everything lives in the `ar` schema. |
 | `app/core/context.py` | Who is calling: `CurrentCtx` for signed-in routes, `require("permission")` for protected ones. |
 | `app/core/audit.py` | `audit.record(...)`, written in the same transaction as the change. |
-| `app/cli.py` | Command-line maintenance, such as `create-admin`. |
+| `app/cli.py` | Command-line maintenance: `create-admin` and `set-password`. |
 | `app/models.py` | Imports every table so Alembic sees the whole schema. |
 | `migrations/` | Alembic migrations. `0001_foundation.py` creates the M0 tables, roles and permissions. |
 | `app/modules/<name>/` | One folder per feature: `router.py`, `schemas.py`, `service.py`, `models.py` and `repository.py`. |

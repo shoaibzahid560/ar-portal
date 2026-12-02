@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/data/empty-state";
 import { MetricCard } from "@/components/data/metric-card";
@@ -47,6 +47,8 @@ function show(
 const linkClass =
   "rounded-[7px] border border-line bg-white px-3 py-2 text-[12px] font-semibold hover:bg-hover";
 type Tab = "needs-decision" | "new" | "duplicate" | "errors";
+type Ask = "reject" | "reverse" | "discard" | "delete" | "restore" | "purge";
+const CONFIRM_WORD = "DELETE";
 
 /**
  * One import batch: the preview (what the file contains, before anything is created), the decisions on lines
@@ -55,10 +57,9 @@ type Tab = "needs-decision" | "new" | "duplicate" | "errors";
 export function UploadReport() {
   const { uploadId } = useParams<{ uploadId: string }>();
   const upload = useApi<UploadDetail>(`/uploads/${uploadId}`);
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("needs-decision");
-  const [asking, setAsking] = useState<"reject" | "reverse" | "discard" | null>(
-    null,
-  );
+  const [asking, setAsking] = useState<Ask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -68,6 +69,8 @@ export function UploadReport() {
   const u = upload.data;
   const status = UPLOAD_STATUSES[u.status];
   const committedLike = u.status === "committed" || u.status === "reversed";
+  // Committed at some point: show what committing did, not the preview.
+  const outcome = committedLike || u.status === "deleted";
 
   async function act(path: string, body?: unknown) {
     setBusy(true);
@@ -78,7 +81,9 @@ export function UploadReport() {
         body: body ?? {},
       });
       setAsking(null);
-      upload.reload();
+      // Deleted permanently: the upload no longer exists, so go back to the list.
+      if (path === "purge") router.replace("/uploads?view=deleted");
+      else upload.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save.");
     } finally {
@@ -102,6 +107,11 @@ export function UploadReport() {
               className={linkClass}
             >
               View its claims
+            </Link>
+          )}
+          {u.status === "deleted" && (
+            <Link href="/claims?view=deleted" className={linkClass}>
+              Open Deleted Claims
             </Link>
           )}
           <a href={`/api/uploads/${u.id}/file`} className={linkClass}>
@@ -138,10 +148,17 @@ export function UploadReport() {
           got their earlier values back.
         </Banner>
       )}
+      {u.status === "deleted" && (
+        <Banner tone="danger">
+          Its claims were moved to Deleted Claims by {u.deleted_by?.name} on{" "}
+          {formatDateTime(u.deleted_at)}: {sentence(u.delete_reason)} They are
+          out of every list until restored.
+        </Banner>
+      )}
 
       {u.status !== "failed" && (
         <>
-          {committedLike ? (
+          {outcome ? (
             <section className="mb-2 grid grid-cols-4 gap-2.5 max-[900px]:grid-cols-2">
               <MetricCard
                 label="New claims created"
@@ -277,14 +294,23 @@ export function UploadReport() {
           onClose={() => setAsking(null)}
           onConfirm={(reason) =>
             void act(
-              asking === "discard" ? "discard" : asking,
-              asking === "discard" ? undefined : { reason },
+              asking,
+              asking === "discard" || asking === "restore" || asking === "purge"
+                ? undefined
+                : { reason },
             )
           }
         />
       )}
     </>
   );
+}
+
+/** A reason typed by someone, ending in a full stop so the next sentence reads correctly. */
+function sentence(text: string | null): string {
+  const trimmed = (text ?? "").trim();
+  if (!trimmed) return "—";
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 function Banner({
@@ -310,7 +336,7 @@ function History({ upload: u }: { upload: UploadDetail }) {
   const steps = [
     u.submitted_by &&
       `Submitted by ${u.submitted_by.name}, ${formatDateTime(u.submitted_at)}`,
-    u.status === "committed" || u.status === "reversed"
+    ["committed", "reversed", "deleted"].includes(u.status)
       ? u.decided_by &&
         `Approved and committed by ${u.decided_by.name}, ${formatDateTime(u.decided_at)}`
       : null,
@@ -330,7 +356,7 @@ function ActionBar({
   busy: boolean;
   onSubmit: () => void;
   onCommit: () => void;
-  onAsk: (kind: "reject" | "reverse" | "discard") => void;
+  onAsk: (kind: Ask) => void;
 }) {
   const a = u.actions;
   const any =
@@ -339,6 +365,9 @@ function ActionBar({
     a.can_reject ||
     a.can_discard ||
     a.can_reverse ||
+    a.can_delete ||
+    a.can_restore ||
+    a.can_purge ||
     a.commit_blocked_because;
   if (!any) return null;
   return (
@@ -357,8 +386,16 @@ function ActionBar({
       )}
       {u.status === "committed" && (
         <p className="mr-auto text-[12px] text-muted">
-          Reversing withdraws this upload’s new claims and restores updated
-          ones, as long as none has been worked.
+          {a.can_reverse &&
+            "Reversing withdraws this upload’s new claims and restores updated ones, as long as none has been worked. "}
+          {a.can_delete &&
+            "Deleting moves every claim it created to Deleted Claims, worked or not; they can be restored from there."}
+        </p>
+      )}
+      {u.status === "deleted" && (
+        <p className="mr-auto text-[12px] text-muted">
+          Restore brings its claims back exactly as they were.
+          {a.can_purge && " Deleting permanently can’t be undone."}
         </p>
       )}
       {a.can_discard && (
@@ -393,6 +430,33 @@ function ActionBar({
           onClick={() => onAsk("reverse")}
         >
           Reverse…
+        </Button>
+      )}
+      {a.can_delete && (
+        <Button
+          className="text-danger-ink"
+          disabled={busy}
+          onClick={() => onAsk("delete")}
+        >
+          Delete upload…
+        </Button>
+      )}
+      {a.can_restore && (
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={() => onAsk("restore")}
+        >
+          Restore claims
+        </Button>
+      )}
+      {a.can_purge && (
+        <Button
+          className="text-danger-ink"
+          disabled={busy}
+          onClick={() => onAsk("purge")}
+        >
+          Delete permanently…
         </Button>
       )}
     </div>
@@ -731,7 +795,7 @@ function ReasonDialog({
   onClose,
   onConfirm,
 }: {
-  kind: "reject" | "reverse" | "discard";
+  kind: Ask;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -754,8 +818,24 @@ function ReasonDialog({
       body: "Nothing will be created. You can upload the file again later.",
       button: "Discard",
     },
+    delete: {
+      title: "Delete this upload’s claims",
+      body: "Every claim this upload created moves to Deleted Claims, with its notes and work, and leaves every list, count and report. Claims it only updated keep their values. The lines are freed, so a corrected file can be uploaded. You can restore them from Deleted Claims.",
+      button: "Move to Deleted Claims",
+    },
+    restore: {
+      title: "Restore this upload’s claims",
+      body: "Its claims go back to every list, count and report, with their notes, work and assignments exactly as they were.",
+      button: "Restore",
+    },
+    purge: {
+      title: "Delete permanently",
+      body: "This removes the upload completely: its claims with their notes and EOB files, its lines and its original file. It won’t appear anywhere in the portal, and this can’t be undone. Only the audit log keeps a note of which upload and file it was, and who deleted it.",
+      button: "Delete permanently",
+    },
   }[kind];
-  const needsReason = kind === "reverse";
+  const needsReason = kind === "reverse" || kind === "delete";
+  const typedCheck = kind === "purge";
   return (
     <Dialog
       open
@@ -768,7 +848,16 @@ function ReasonDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={busy || (needsReason && reason.trim().length < 5)}
+            className={
+              typedCheck
+                ? "border-danger bg-danger hover:bg-danger-ink"
+                : undefined
+            }
+            disabled={
+              busy ||
+              (needsReason && reason.trim().length < 5) ||
+              (typedCheck && reason.trim() !== CONFIRM_WORD)
+            }
             onClick={() => onConfirm(reason)}
           >
             {text.button}
@@ -777,7 +866,17 @@ function ReasonDialog({
       }
     >
       <p className="mb-3 text-[12px]">{text.body}</p>
-      {kind !== "discard" && (
+      {typedCheck && (
+        <Field label={`Type ${CONFIRM_WORD} to confirm`}>
+          <input
+            className={inputClass}
+            value={reason}
+            autoComplete="off"
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+      )}
+      {(kind === "reject" || needsReason) && (
         <Field
           label={
             needsReason ? "Reason (required)" : "Reason (shown to the uploader)"

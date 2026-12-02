@@ -16,6 +16,8 @@ export type Me = {
     full_name: string;
     employee_code: string | null;
     phone: string | null;
+    /** Signed in with a temporary password from an administrator: a new one must be chosen first. */
+    password_must_change: boolean;
   };
   role: { key: string; name: string };
   extra_roles: {
@@ -48,7 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (!response.ok) throw new Error(String(response.status));
-        setState({ kind: "ready", me: (await response.json()) as Me });
+        const me = (await response.json()) as Me;
+        if (me.user.password_must_change) {
+          window.location.replace("/change-password");
+          return;
+        }
+        setState({ kind: "ready", me });
       })
       .catch(() => setState({ kind: "unreachable" }));
   }, []);

@@ -8,6 +8,11 @@ import { Table, Td, Th } from "@/components/data/table";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
+  generatePassword,
+  ResetPassword,
+  TemporaryPasswordInput,
+} from "@/components/ui/temporary-password";
+import {
   Field,
   FieldGroup,
   FormError,
@@ -344,6 +349,7 @@ export function ClientAccounts({
   const root = base ?? `/clients/${org?.id}`;
   const users = useApi<ClientUser[]>(`${root}/users`);
   const [adding, setAdding] = useState(false);
+  const [resetting, setResetting] = useState<ClientUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const choices = practices ?? org?.practices ?? [];
 
@@ -379,14 +385,14 @@ export function ClientAccounts({
       ) : users.data.length === 0 ? (
         <EmptyState
           title="No accounts yet"
-          description="Client staff sign in with their own Google account, using the email added here."
+          description="Client staff sign in with the email added here and the temporary password you give them."
         />
       ) : (
         <Table>
           <thead>
             <tr>
               <Th className="pl-[15px]">Name</Th>
-              <Th>Google sign-in email</Th>
+              <Th>Sign-in email</Th>
               <Th>Role</Th>
               <Th>Practices</Th>
               <Th>Last sign-in</Th>
@@ -398,7 +404,19 @@ export function ClientAccounts({
             {users.data.map((u) => (
               <tr key={u.id}>
                 <Td className="pl-[15px] font-bold">{u.full_name}</Td>
-                <Td>{u.email}</Td>
+                <Td>
+                  <p>{u.email}</p>
+                  {u.status !== "deactivated" && !u.has_password && (
+                    <p className="text-[11px] text-warn-ink">No password yet</p>
+                  )}
+                  {u.status !== "deactivated" &&
+                    u.has_password &&
+                    u.password_must_change && (
+                      <p className="text-[11px] text-muted">
+                        Temporary password
+                      </p>
+                    )}
+                </Td>
                 <Td>{u.role.name}</Td>
                 <Td className="text-[12px]">
                   {u.practices.map((p) => p.name).join(", ")}
@@ -419,6 +437,15 @@ export function ClientAccounts({
                   />
                 </Td>
                 <Td className="pr-[15px] text-right whitespace-nowrap">
+                  {u.status !== "deactivated" && (
+                    <button
+                      type="button"
+                      className="mr-3 font-semibold text-brand"
+                      onClick={() => setResetting(u)}
+                    >
+                      Password…
+                    </button>
+                  )}
                   {u.status === "active" && (
                     <button
                       type="button"
@@ -458,6 +485,22 @@ export function ClientAccounts({
           </tbody>
         </Table>
       )}
+      {resetting && (
+        <Dialog
+          open
+          title={`${resetting.full_name}: password`}
+          onClose={() => setResetting(null)}
+          footer={<Button onClick={() => setResetting(null)}>Close</Button>}
+        >
+          <ResetPassword
+            path={`${root}/users/${resetting.id}/password`}
+            name={resetting.full_name}
+            hasPassword={resetting.has_password}
+            mustChange={resetting.password_must_change}
+            onDone={() => users.reload()}
+          />
+        </Dialog>
+      )}
       {adding && (
         <AccountDialog
           root={root}
@@ -494,6 +537,7 @@ function AccountDialog({
     canAddAdmin ? "client_admin" : "client_user",
   );
   const [picked, setPicked] = useState<string[]>(practices.map((p) => p.id));
+  const [password, setPassword] = useState(generatePassword);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -503,7 +547,13 @@ function AccountDialog({
     try {
       await api(`${root}/users`, {
         method: "POST",
-        body: { email, full_name: name, role_key: role, practice_ids: picked },
+        body: {
+          email,
+          full_name: name,
+          role_key: role,
+          practice_ids: picked,
+          password,
+        },
       });
       onSaved();
     } catch (reason) {
@@ -525,7 +575,13 @@ function AccountDialog({
           <Button
             variant="primary"
             onClick={() => void save()}
-            disabled={saving || !email || !name || picked.length === 0}
+            disabled={
+              saving ||
+              !email ||
+              !name ||
+              picked.length === 0 ||
+              password.trim().length < 10
+            }
           >
             {saving ? "Saving…" : "Add account"}
           </Button>
@@ -544,10 +600,7 @@ function AccountDialog({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <Field
-          label="Google sign-in email"
-          hint="They sign in with this Google account, using Client sign-in."
-        >
+        <Field label="Sign-in email" hint="The address they sign in with.">
           <input
             type="email"
             className={cn(inputClass, "w-full")}
@@ -555,6 +608,13 @@ function AccountDialog({
             maxLength={254}
             onChange={(e) => setEmail(e.target.value)}
           />
+        </Field>
+        <Field
+          label="Temporary password"
+          hint="Tell them this password. They choose their own at the first sign-in."
+          wide
+        >
+          <TemporaryPasswordInput value={password} onChange={setPassword} />
         </Field>
         <Field label="Role">
           <select

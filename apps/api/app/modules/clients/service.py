@@ -20,7 +20,9 @@ from sqlalchemy import delete, func, select
 
 from app.core import audit
 from app.core.context import Ctx
+from app.core.passwords import problem_with
 from app.core.schemas import NamedRef, RoleRef
+from app.modules.auth.service import set_password
 from app.modules.clients.models import ClientOrganisation, ClientOrgPractice, ClientOrgReport
 from app.modules.notifications import service as notify
 from app.modules.practices.models import Practice, UserPractice
@@ -102,6 +104,8 @@ class ClientUserIn(BaseModel):
     full_name: str = Field(min_length=1, max_length=120)
     role_key: Literal["client_admin", "client_user"]
     practice_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    # A temporary password to tell the person. They must choose their own at the first sign-in.
+    password: str | None = Field(default=None, max_length=200)
 
     _name = field_validator("full_name")(_strip)
     _email = field_validator("email")(_email)
@@ -123,6 +127,8 @@ class ClientUserOut(BaseModel):
     status: str
     practices: list[NamedRef]
     last_login_at: datetime | None
+    has_password: bool = False
+    password_must_change: bool = False
 
 
 # ---- Organisations (portal team) ------------------------------------------------------------------------
@@ -343,6 +349,8 @@ async def _user_out(ctx: Ctx, users: list[User]) -> list[ClientUserOut]:
             status=u.status,
             practices=practices.get(u.id, []),
             last_login_at=u.last_login_at,
+            has_password=u.password_hash is not None,
+            password_must_change=u.password_must_change,
         )
         for u in users
     ]
@@ -378,8 +386,12 @@ async def create_client_user(ctx: Ctx, org_id: uuid.UUID | None, body: ClientUse
     email = body.email
     if await users_repo.email_exists(ctx.db, email):
         raise HTTPException(status.HTTP_409_CONFLICT, "Someone with this email already has an account.")
+    if body.password is not None and (problem := problem_with(body.password, email)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Temporary password: {problem}")
     role_id = await ctx.db.scalar(select(Role.id).where(Role.key == body.role_key))
     user = User(email=email, full_name=body.full_name, role_id=role_id, client_org_id=org.id)
+    if body.password is not None:
+        set_password(user, body.password, temporary=True)
     ctx.db.add(user)
     await ctx.db.flush()
     ctx.db.add_all(UserPractice(user_id=user.id, practice_id=p) for p in practices)
@@ -450,6 +462,47 @@ async def update_client_user(
     )
     await ctx.db.commit()
     return after
+
+
+async def reset_client_user_password(
+    ctx: Ctx, org_id: uuid.UUID | None, user_id: uuid.UUID, password: str
+) -> ClientUserOut:
+    """A temporary password for a client account (also unlocks it). Signs the person out everywhere."""
+    org = await client_org_for(ctx, org_id)
+    user = await _client_user(ctx, org, user_id)
+    if user.id == ctx.user.id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "To change your own password, use Change password in your profile menu.",
+        )
+    if not _portal_team(ctx) and user.role_id != await _role_id(ctx, "client_user"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "You can reset your organisation's Client Reporting Users' passwords."
+        )
+    if user.status == "deactivated":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This account is deactivated.")
+    if problem := problem_with(password, user.email):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, problem)
+    set_password(user, password, temporary=True)
+    await users_repo.revoke_all_sessions(ctx.db, user.id)
+    audit.record(
+        ctx.db,
+        action="client.user_password_reset",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=ctx.user.id,
+        after={"client": org.name},
+    )
+    notify.send(
+        ctx.db,
+        await notify.oversight(ctx.db),
+        kind="client.user_password_reset",
+        title=f"{ctx.user.full_name} gave {user.full_name} ({org.name}) a temporary password",
+        link="/admin/clients",
+        actor=ctx.user.id,
+    )
+    await ctx.db.commit()
+    return (await _user_out(ctx, [user]))[0]
 
 
 async def deactivate_client_user(ctx: Ctx, org_id: uuid.UUID | None, user_id: uuid.UUID) -> ClientUserOut:

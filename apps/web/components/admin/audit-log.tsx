@@ -63,6 +63,24 @@ export const ACTIONS: Record<string, { label: string; tone: Tone }> = {
     tone: "danger",
   },
   "claim.update_reversed": { label: "Claim update reversed", tone: "warn" },
+  "upload.deleted": {
+    label: "Upload's claims moved to Deleted Claims",
+    tone: "danger",
+  },
+  "upload.restored": {
+    label: "Upload's claims restored from Deleted Claims",
+    tone: "ok",
+  },
+  "upload.purged": {
+    label: "Upload deleted permanently",
+    tone: "danger",
+  },
+  "upload.removed": {
+    label: "Upload record removed (deleted permanently earlier)",
+    tone: "danger",
+  },
+  "claim.deleted": { label: "Claim moved to Deleted Claims", tone: "danger" },
+  "claim.restored": { label: "Claim restored from Deleted Claims", tone: "ok" },
   "claim.completion_requested": {
     label: "Claim marked complete",
     tone: "info",

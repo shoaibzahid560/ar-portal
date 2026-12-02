@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.core.config import get_settings
+from app.core.passwords import hash_password, problem_with, verify_password
 from app.core.security import hash_token, new_token
 from app.modules.auth import repository
 from app.modules.auth.google import GoogleIdentity
@@ -27,6 +29,9 @@ def session_lifetime() -> timedelta:
 
 
 LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=1)
+MAX_FAILED_LOGINS = 5
+LOCKOUT = timedelta(minutes=15)
+WRONG_PASSWORD = "The email or password is incorrect."
 
 
 class DenialReason(StrEnum):
@@ -93,6 +98,14 @@ async def sign_in(
         await db.commit()
         return None, reason
 
+    token = _start_session(db, user, ip=ip, user_agent=user_agent, method="google")
+    await db.commit()
+    return token, None
+
+
+def _start_session(
+    db: AsyncSession, user: User, *, ip: str | None, user_agent: str | None, method: str
+) -> str:
     token = new_token()
     started = now()
     db.add(
@@ -106,9 +119,116 @@ async def sign_in(
         )
     )
     user.last_login_at = started
-    audit.record(db, action="auth.login", entity_type="user", entity_id=user.id, actor_user_id=user.id)
+    audit.record(
+        db,
+        action="auth.login",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=user.id,
+        after={"method": method},
+    )
+    return token
+
+
+class PasswordSignInError(Exception):
+    """Shown to the person as-is. Wrong email, wrong password and inactive accounts get the same message."""
+
+
+async def password_sign_in(
+    db: AsyncSession, email: str, password: str, *, ip: str | None, user_agent: str | None
+) -> tuple[str, User]:
+    """
+    Returns (session token, user), or raises PasswordSignInError. Every refusal is audited. Five wrong
+    passwords in a row lock the account for 15 minutes; an administrator's password reset unlocks it.
+    """
+    email = email.strip().lower()
+    user = await repository.get_user_by_email(db, email)
+    current = now()
+    if user is not None and user.locked_until is not None and user.locked_until > current:
+        minutes = max(1, round((user.locked_until - current).total_seconds() / 60))
+        _refused(db, email, user, "locked")
+        await db.commit()
+        raise PasswordSignInError(
+            f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}, "
+            "or ask an administrator to reset your password."
+        )
+
+    matches = verify_password(password, user.password_hash if user else None)
+    allowed = (
+        matches
+        and user is not None
+        and user.status == "active"
+        and (user.client_org_id is None or await _client_org_active(db, user.client_org_id))
+    )
+    if not allowed or user is None:
+        reason = "password" if user is None or not matches else "inactive"
+        if user is not None and not matches:
+            user.failed_logins += 1
+            if user.failed_logins >= MAX_FAILED_LOGINS:
+                user.failed_logins, user.locked_until = 0, current + LOCKOUT
+                reason = "locked_now"
+                notify.send(
+                    db,
+                    await notify.oversight(db),
+                    kind="auth.locked",
+                    title=f"{user.full_name}'s account was locked after {MAX_FAILED_LOGINS} wrong passwords",
+                    body="It unlocks by itself in 15 minutes, or when an administrator resets the password.",
+                    link="/audit?view=access",
+                )
+        _refused(db, email, user, reason)
+        await db.commit()
+        raise PasswordSignInError(WRONG_PASSWORD)
+
+    user.failed_logins, user.locked_until = 0, None
+    token = _start_session(db, user, ip=ip, user_agent=user_agent, method="password")
     await db.commit()
-    return token, None
+    return token, user
+
+
+def _refused(db: AsyncSession, email: str, user: User | None, reason: str) -> None:
+    audit.record(
+        db,
+        action="auth.login_denied",
+        entity_type="auth",
+        entity_id=email,
+        actor_user_id=user.id if user else None,
+        after={"reason": reason, "method": "password"},
+    )
+
+
+async def change_password(db: AsyncSession, active: ActiveSession, current: str, new: str) -> None:
+    """The person replaces their password (a temporary one, or their own). Other sessions are signed out."""
+    user = active.user
+    if not verify_password(current, user.password_hash):
+        raise PasswordSignInError("Your current password is incorrect.")
+    problem = problem_with(new, user.email)
+    if problem is None and verify_password(new, user.password_hash):
+        problem = "Choose a password different from the current one."
+    if problem:
+        raise PasswordSignInError(problem)
+    set_password(user, new, temporary=False)
+    await db.execute(
+        update(UserSession)
+        .where(
+            UserSession.user_id == user.id,
+            UserSession.id != active.session.id,
+            UserSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=now())
+    )
+    audit.record(
+        db, action="auth.password_changed", entity_type="user", entity_id=user.id, actor_user_id=user.id
+    )
+    await db.commit()
+
+
+def set_password(user: User, password: str, *, temporary: bool) -> None:
+    """Stores the password's hash. A temporary one (given by an administrator) must be changed at sign-in.
+    Also unlocks the account."""
+    user.password_hash = hash_password(password)
+    user.password_must_change = temporary
+    user.password_changed_at = now()
+    user.failed_logins, user.locked_until = 0, None
 
 
 async def resume(db: AsyncSession, token: str) -> ActiveSession | None:

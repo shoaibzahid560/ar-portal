@@ -5,6 +5,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app.main import app
 from tests.auth_helpers import app_uses_test_database, browser_for, sign_in_as
 from tests.db import give_role, migrate_fresh, requires_database, run_sql
 from tests.upload_helpers import upload_and_commit
@@ -237,3 +238,42 @@ def test_client_and_internal_roles_never_mix(team: dict[str, TestClient]) -> Non
     assert to_client.status_code == 400
     assert grant.status_code == 400
     assert internal_edit.status_code == 404  # client accounts aren't reachable from the internal Users screen
+
+
+def test_client_accounts_sign_in_with_a_password_from_the_portal_team(
+    team: dict[str, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    org = make_org(team)
+    monkeypatch.setattr(get_settings(), "google_sign_in", False)
+    added = team["admin"].post(
+        f"/api/clients/{org['id']}/users",
+        json={
+            "email": "rida@smilegroup.example",
+            "full_name": "Rida",
+            "role_key": "client_user",
+            "practice_ids": [pid("Smile A")],
+            "password": "Smile-Group-Temp-1",
+        },
+    )
+    assert added.status_code == 201 and added.json()["password_must_change"] is True
+    browser = TestClient(app, follow_redirects=False)
+    signed_in = browser.post(
+        "/api/auth/password/login",
+        json={"email": "rida@smilegroup.example", "password": "Smile-Group-Temp-1"},
+    )
+    assert signed_in.json() == {"must_change_password": True}
+    assert browser.get("/api/client-portal/context").status_code == 403  # change the password first
+    browser.post(
+        "/api/auth/password/change",
+        json={"current_password": "Smile-Group-Temp-1", "new_password": "Molar-Report-2026"},
+    )
+    assert browser.get("/api/client-portal/context").status_code == 200
+
+    reset = team["admin"].post(
+        f"/api/clients/{org['id']}/users/{added.json()['id']}/password",
+        json={"password": "Another-Temp-2026"},
+    )
+    assert reset.status_code == 200 and reset.json()["password_must_change"] is True
+    assert browser.get("/api/client-portal/context").status_code == 401  # signed out everywhere

@@ -51,12 +51,12 @@ export function ProfileMenu() {
               </p>
             ))}
           </div>
-          <button
-            type="button"
-            className="w-full rounded-[9px] px-3 py-2.5 text-left text-[#243244] hover:bg-[#f3f6fa]"
+          <a
+            href="/change-password"
+            className="block w-full rounded-[9px] px-3 py-2.5 text-left text-[#243244] hover:bg-[#f3f6fa]"
           >
-            My profile
-          </button>
+            Change password
+          </a>
           <div className="my-1 h-px bg-[#edf0f4]" />
           <button
             type="button"

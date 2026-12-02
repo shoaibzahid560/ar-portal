@@ -52,6 +52,12 @@ class Claim(Timestamps, Base):
     merged_into_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("claims.id"), index=True)
     # Set when the upload that created this claim was reversed. The claim leaves every list but is kept.
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set while the claim is in Deleted Claims (its upload was deleted). It leaves every list until it is
+    # restored or deleted permanently. The fingerprint is freed meanwhile, so the line can be uploaded again;
+    # deleted_fingerprint keeps it for a restore.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    deleted_fingerprint: Mapped[str | None] = mapped_column(Text)
 
     # Lifecycle: open -> pending_completion (marked complete) -> closed, or back to open (returned or
     # continued). The latest step is recorded here; every step is in the audit log.
@@ -118,3 +124,5 @@ class ClaimPrint(CreatedAt, Base):
     fingerprint: Mapped[str] = mapped_column(Text)
     claim_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
     upload_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("uploads.id"), index=True)
+    # While its claim is in Deleted Claims the fingerprint is freed (like the claim's own) and kept here.
+    deleted_fingerprint: Mapped[str | None] = mapped_column(Text)

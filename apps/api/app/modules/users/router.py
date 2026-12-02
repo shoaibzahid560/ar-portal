@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.context import Ctx, require
 from app.core.scope import get_scope
+from app.modules.auth.schemas import PasswordSet
 from app.modules.users import repository, service
 from app.modules.users.schemas import IdList, RoleAssignments, UserCreate, UserOut, UserUpdate
 
@@ -42,6 +43,12 @@ async def create_user(ctx: CanManage, body: UserCreate) -> UserOut:
 @router.patch("/{user_id}", response_model=UserOut)
 async def update_user(ctx: CanManage, user_id: uuid.UUID, body: UserUpdate) -> UserOut:
     return await service.update_user(ctx, user_id, body)
+
+
+@router.post("/{user_id}/password", response_model=UserOut)
+async def reset_password(ctx: CanManage, user_id: uuid.UUID, body: PasswordSet) -> UserOut:
+    """Give a temporary password (also unlocks the account). The person chooses their own at sign-in."""
+    return await service.reset_password(ctx, user_id, body.password)
 
 
 @router.post("/{user_id}/deactivate", response_model=UserOut)

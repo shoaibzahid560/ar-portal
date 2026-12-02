@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ClaimsTable } from "@/components/claims/claims-table";
+import { ClaimsArea } from "@/components/claims/claims-area";
 import { Panel } from "@/components/data/panel";
 import { PageBody, PageHeader } from "@/components/shell/page-header";
 
@@ -15,7 +15,7 @@ export default function ClaimsPage() {
       />
       <PageBody>
         <Suspense fallback={<Panel>Loading claims…</Panel>}>
-          <ClaimsTable moduleKey="claims" />
+          <ClaimsArea />
         </Suspense>
       </PageBody>
     </>

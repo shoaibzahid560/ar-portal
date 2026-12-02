@@ -103,6 +103,10 @@ export type User = {
   teams: NamedRef[];
   last_login_at: string | null;
   created_at: string;
+  /** Sign-in: a password was given; it is still the temporary one; locked after wrong passwords. */
+  has_password: boolean;
+  password_must_change: boolean;
+  locked: boolean;
 };
 
 export type Practice = {
@@ -259,6 +263,7 @@ export type Upload = {
     | "rejected"
     | "discarded"
     | "reversed"
+    | "deleted"
     | "failed";
   failure_reason: string | null;
   mapping_warning: string | null;
@@ -283,6 +288,9 @@ export type Upload = {
   reversed_by: NamedRef | null;
   reversed_at: string | null;
   reverse_reason: string | null;
+  deleted_by: NamedRef | null;
+  deleted_at: string | null;
+  delete_reason: string | null;
 };
 export type UploadActions = {
   can_submit: boolean;
@@ -291,7 +299,29 @@ export type UploadActions = {
   can_commit: boolean;
   can_reject: boolean;
   can_reverse: boolean;
+  can_delete: boolean;
+  can_restore: boolean;
+  can_purge: boolean;
   commit_blocked_because: string | null;
+};
+
+/** One upload in Deleted Claims. */
+export type DeletedBatch = {
+  upload: Upload;
+  claim_count: number;
+  worked_count: number;
+  can_restore: boolean;
+  can_purge: boolean;
+};
+export type DeletedClaim = {
+  id: string;
+  number: string;
+  patient_name: string;
+  service_date: string;
+  insurance_carrier: string;
+  billed: string;
+  claim_status: string | null;
+  worked: boolean;
 };
 export type UploadDetail = Upload & {
   errors: { row_number: number; column: string; message: string }[];
@@ -479,6 +509,8 @@ export type ClientUser = {
   status: "active" | "paused" | "deactivated";
   practices: NamedRef[];
   last_login_at: string | null;
+  has_password: boolean;
+  password_must_change: boolean;
 };
 export type ClientCatalogueItem = {
   key: string;

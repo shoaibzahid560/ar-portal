@@ -10,6 +10,11 @@ import { Table, Td, Th } from "@/components/data/table";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
+  generatePassword,
+  ResetPassword,
+  TemporaryPasswordInput,
+} from "@/components/ui/temporary-password";
+import {
   CheckboxGrid,
   Field,
   FieldGroup,
@@ -138,6 +143,7 @@ function UsersAdmin() {
                   <Td className="pl-[15px]">
                     <p className="font-bold">{u.full_name}</p>
                     <p className="text-muted">{u.email}</p>
+                    {u.status !== "deactivated" && <SignInBadge user={u} />}
                   </Td>
                   <Td>{u.employee_code ?? "—"}</Td>
                   <Td>
@@ -204,6 +210,16 @@ function UsersAdmin() {
   );
 }
 
+function SignInBadge({ user: u }: { user: User }) {
+  if (u.locked)
+    return <p className="text-[11px] font-semibold text-danger-ink">Locked</p>;
+  if (!u.has_password)
+    return <p className="text-[11px] text-warn-ink">No password yet</p>;
+  if (u.password_must_change)
+    return <p className="text-[11px] text-muted">Temporary password</p>;
+  return null;
+}
+
 function sameIds(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
@@ -239,6 +255,9 @@ function UserDialog({
     user?.practices.map((p) => p.id) ?? [],
   );
   const [teamIds, setTeamIds] = useState(user?.teams.map((t) => t.id) ?? []);
+  const [password, setPassword] = useState(() =>
+    user === null ? generatePassword() : "",
+  );
   const startExtra: ExtraRole[] = (user?.extra_roles ?? []).map((r) => ({
     role_key: r.role.key,
     practice_id: r.practice?.id ?? "",
@@ -284,6 +303,7 @@ function UserDialog({
             role_key: roleKey,
             practice_ids: practiceIds,
             team_ids: teamIds,
+            password,
           },
         });
         if (rolesBody.roles.length > 0) {
@@ -370,7 +390,12 @@ function UserDialog({
       <Button
         variant="primary"
         onClick={save}
-        disabled={saving || !fullName.trim() || !email.trim()}
+        disabled={
+          saving ||
+          !fullName.trim() ||
+          !email.trim() ||
+          (isNew && password.trim().length < 10)
+        }
       >
         {saving ? "Saving…" : isNew ? "Add user" : "Save changes"}
       </Button>
@@ -389,6 +414,17 @@ function UserDialog({
           This account is deactivated and can’t sign in. Deactivation is
           permanent; add a new account if the person returns.
         </p>
+      )}
+      {!isNew && !locked && !isMe && !confirmDeactivate && (
+        <div className="mb-4">
+          <ResetPassword
+            path={`/users/${user.id}/password`}
+            name={user.full_name}
+            hasPassword={user.has_password}
+            mustChange={user.password_must_change}
+            locked={user.locked}
+          />
+        </div>
       )}
       {confirmDeactivate && user && (
         <p
@@ -412,8 +448,8 @@ function UserDialog({
           />
         </Field>
         <Field
-          label="Google sign-in email"
-          hint={isNew ? "The exact address they sign in with." : undefined}
+          label="Sign-in email"
+          hint={isNew ? "The address they sign in with." : undefined}
         >
           <input
             className={cn(inputClass, "w-full")}
@@ -423,6 +459,15 @@ function UserDialog({
             onChange={(e) => setEmail(e.target.value)}
           />
         </Field>
+        {isNew && (
+          <Field
+            label="Temporary password"
+            hint="Tell them this password. They choose their own at the first sign-in."
+            wide
+          >
+            <TemporaryPasswordInput value={password} onChange={setPassword} />
+          </Field>
+        )}
         <Field label="Employee code">
           <input
             className={cn(inputClass, "w-full")}

@@ -1,5 +1,6 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,6 +45,9 @@ class UploadOut(BaseModel):
     reversed_by: NamedRef | None
     reversed_at: datetime | None
     reverse_reason: str | None
+    deleted_by: NamedRef | None
+    deleted_at: datetime | None
+    delete_reason: str | None
 
 
 class RowErrorOut(BaseModel):
@@ -61,6 +65,9 @@ class UploadActions(BaseModel):
     can_commit: bool
     can_reject: bool
     can_reverse: bool
+    can_delete: bool  # move its claims to Deleted Claims
+    can_restore: bool
+    can_purge: bool  # delete its claims permanently
     commit_blocked_because: str | None
 
 
@@ -102,3 +109,33 @@ class Reason(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str | None = Field(default=None, max_length=500)
+
+
+class DeletedClaim(BaseModel):
+    """A claim in Deleted Claims. Enough to recognise it; the claim itself can't be opened until restored."""
+
+    id: uuid.UUID
+    number: str
+    patient_name: str
+    service_date: date
+    insurance_carrier: str
+    billed: Decimal
+    claim_status: str | None
+    worked: bool  # notes, work columns or a lifecycle step were recorded on it
+
+
+class DeletedBatch(BaseModel):
+    """One deleted upload and the claims it created."""
+
+    upload: UploadOut
+    claim_count: int
+    worked_count: int
+    can_restore: bool
+    can_purge: bool
+
+
+class PurgeResult(BaseModel):
+    """What a permanent delete removed. The upload no longer exists afterwards."""
+
+    upload: str
+    purged_claims: int

@@ -562,6 +562,8 @@ const HISTORY_LABELS: Record<string, string> = {
   "claim.reopened": "Reopened",
   "claim.prioritized": "Priority changed",
   "claim.update_reversed": "Update undone (its upload was reversed)",
+  "claim.deleted": "Moved to Deleted Claims (with its upload)",
+  "claim.restored": "Restored from Deleted Claims",
 };
 
 // Actions whose before/after values are worth listing, and bookkeeping keys that are not.
